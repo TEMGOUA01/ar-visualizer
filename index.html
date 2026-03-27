@@ -1,0 +1,406 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>AR Home Visualizer</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: sans-serif; background: #1a1a2e; color: #fff; overflow: hidden; height: 100vh; }
+
+  .app { display: flex; flex-direction: column; height: 100vh; }
+
+  .topbar {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 10px 16px;
+    background: #12122a;
+    border-bottom: 1px solid rgba(255,255,255,0.08);
+    z-index: 10;
+  }
+  .topbar-title { font-size: 15px; font-weight: 500; }
+  .topbar-sub { font-size: 11px; color: rgba(255,255,255,0.45); }
+  .ar-badge {
+    font-size: 11px; font-weight: 500; padding: 4px 10px;
+    background: rgba(56,139,255,0.2); color: #63a4ff;
+    border-radius: 6px; border: 1px solid rgba(56,139,255,0.3);
+  }
+
+  .main { display: flex; flex: 1; overflow: hidden; }
+
+  .sidebar {
+    width: 200px; min-width: 200px;
+    background: #12122a;
+    border-right: 1px solid rgba(255,255,255,0.08);
+    overflow-y: auto; padding: 14px 10px;
+    display: flex; flex-direction: column; gap: 18px;
+  }
+
+  @media (max-width: 600px) {
+    .main { flex-direction: column-reverse; }
+    .sidebar {
+      width: 100%; min-width: unset; max-height: 200px;
+      border-right: none; border-top: 1px solid rgba(255,255,255,0.08);
+      flex-direction: row; flex-wrap: wrap; gap: 10px; padding: 10px;
+      overflow-x: auto; overflow-y: hidden;
+    }
+    .sidebar > div { min-width: 140px; }
+  }
+
+  .section-label {
+    font-size: 10px; font-weight: 500; color: rgba(255,255,255,0.4);
+    text-transform: uppercase; letter-spacing: 0.06em; margin-bottom: 6px;
+  }
+
+  .product-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .product-card {
+    border: 1px solid rgba(255,255,255,0.1);
+    border-radius: 8px; padding: 8px 6px; cursor: pointer;
+    background: rgba(255,255,255,0.04);
+    display: flex; flex-direction: column; align-items: center; gap: 5px;
+    transition: border-color 0.15s;
+  }
+  .product-card:hover { border-color: rgba(255,255,255,0.2); }
+  .product-card.active { border: 2px solid #378ADD; background: rgba(56,139,255,0.1); }
+  .product-icon { width: 32px; height: 32px; }
+  .product-name { font-size: 10px; text-align: center; color: rgba(255,255,255,0.5); }
+  .product-card.active .product-name { color: #63a4ff; }
+
+  .color-swatches { display: flex; flex-wrap: wrap; gap: 6px; }
+  .swatch {
+    width: 24px; height: 24px; border-radius: 50%; cursor: pointer;
+    border: 2px solid transparent; transition: border-color 0.15s;
+  }
+  .swatch.active { border-color: white; }
+
+  .slider-row { display: flex; flex-direction: column; gap: 5px; }
+  .slider-label { display: flex; justify-content: space-between; font-size: 11px; color: rgba(255,255,255,0.45); }
+  input[type=range] { width: 100%; accent-color: #378ADD; }
+
+  .viewport { flex: 1; position: relative; overflow: hidden; touch-action: none; }
+  canvas { display: block; width: 100% !important; height: 100% !important; }
+
+  .info-chip {
+    position: absolute; top: 10px; left: 10px;
+    background: rgba(0,0,0,0.55); color: white;
+    font-size: 11px; padding: 5px 10px;
+    border-radius: 6px;
+    border: 1px solid rgba(255,255,255,0.12);
+    z-index: 5;
+  }
+
+  .hint {
+    position: absolute; bottom: 60px; left: 50%; transform: translateX(-50%);
+    font-size: 12px; color: rgba(255,255,255,0.3);
+    pointer-events: none; transition: opacity 1s;
+    white-space: nowrap;
+  }
+
+  .controls-bar {
+    position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%);
+    display: flex; gap: 8px; z-index: 5;
+  }
+  .ctrl-btn {
+    background: rgba(255,255,255,0.1); color: white;
+    border: 1px solid rgba(255,255,255,0.18);
+    border-radius: 8px; padding: 8px 14px; font-size: 12px; cursor: pointer;
+  }
+  .ctrl-btn.primary { background: rgba(56,139,255,0.3); border-color: rgba(56,139,255,0.5); }
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="topbar">
+    <div>
+      <div class="topbar-title">AR Home Visualizer</div>
+      <div class="topbar-sub">Visualisez avant d'acheter</div>
+    </div>
+    <div class="ar-badge">WebXR Ready</div>
+  </div>
+
+  <div class="main">
+    <div class="sidebar">
+      <div>
+        <div class="section-label">Objets</div>
+        <div class="product-grid">
+          <div class="product-card active" onclick="selectProduct('lustre')" id="card-lustre">
+            <svg class="product-icon" viewBox="0 0 36 36">
+              <circle cx="18" cy="8" r="3" fill="#B5D4F4"/>
+              <rect x="17" y="11" width="2" height="4" fill="#B5D4F4"/>
+              <ellipse cx="18" cy="18" rx="10" ry="3" fill="#85B7EB"/>
+              <line x1="8" y1="18" x2="6" y2="26" stroke="#B5D4F4" stroke-width="1.5"/>
+              <line x1="13" y1="20" x2="12" y2="28" stroke="#B5D4F4" stroke-width="1.5"/>
+              <line x1="18" y1="21" x2="18" y2="29" stroke="#B5D4F4" stroke-width="1.5"/>
+              <line x1="23" y1="20" x2="24" y2="28" stroke="#B5D4F4" stroke-width="1.5"/>
+              <line x1="28" y1="18" x2="30" y2="26" stroke="#B5D4F4" stroke-width="1.5"/>
+              <circle cx="6" cy="27" r="2" fill="#FAC775"/>
+              <circle cx="12" cy="29" r="2" fill="#FAC775"/>
+              <circle cx="18" cy="30" r="2" fill="#FAC775"/>
+              <circle cx="24" cy="29" r="2" fill="#FAC775"/>
+              <circle cx="30" cy="27" r="2" fill="#FAC775"/>
+            </svg>
+            <div class="product-name">Lustre</div>
+          </div>
+          <div class="product-card" onclick="selectProduct('canape')" id="card-canape">
+            <svg class="product-icon" viewBox="0 0 36 36">
+              <rect x="4" y="16" width="28" height="12" rx="4" fill="#9FE1CB"/>
+              <rect x="2" y="14" width="6" height="10" rx="3" fill="#5DCAA5"/>
+              <rect x="28" y="14" width="6" height="10" rx="3" fill="#5DCAA5"/>
+              <rect x="8" y="24" width="4" height="4" rx="1" fill="#0F6E56"/>
+              <rect x="24" y="24" width="4" height="4" rx="1" fill="#0F6E56"/>
+            </svg>
+            <div class="product-name">Canapé</div>
+          </div>
+          <div class="product-card" onclick="selectProduct('table')" id="card-table">
+            <svg class="product-icon" viewBox="0 0 36 36">
+              <rect x="4" y="14" width="28" height="4" rx="2" fill="#FAC775"/>
+              <rect x="8" y="18" width="3" height="10" rx="1" fill="#EF9F27"/>
+              <rect x="25" y="18" width="3" height="10" rx="1" fill="#EF9F27"/>
+            </svg>
+            <div class="product-name">Table</div>
+          </div>
+          <div class="product-card" onclick="selectProduct('peinture')" id="card-peinture">
+            <svg class="product-icon" viewBox="0 0 36 36">
+              <rect x="6" y="4" width="24" height="28" rx="2" fill="#EEEDFE"/>
+              <rect x="10" y="8" width="16" height="16" rx="1" fill="#AFA9EC"/>
+              <rect x="12" y="10" width="6" height="6" fill="#7F77DD"/>
+              <rect x="20" y="16" width="4" height="6" fill="#534AB7"/>
+              <rect x="8" y="28" width="20" height="2" rx="1" fill="#CCC"/>
+            </svg>
+            <div class="product-name">Tableau</div>
+          </div>
+        </div>
+      </div>
+
+      <div>
+        <div class="section-label">Couleur</div>
+        <div class="color-swatches" id="swatches"></div>
+      </div>
+
+      <div class="slider-row">
+        <div class="section-label">Ajustements</div>
+        <div class="slider-label"><span>Taille</span><span id="scale-val">100%</span></div>
+        <input type="range" min="40" max="180" value="100" step="1" id="scale-slider" oninput="updateScale(this.value)">
+      </div>
+
+      <div class="slider-row">
+        <div class="slider-label"><span>Hauteur</span><span id="height-val">0 cm</span></div>
+        <input type="range" min="-80" max="80" value="0" step="1" id="height-slider" oninput="updateHeight(this.value)">
+      </div>
+
+      <div class="slider-row">
+        <div class="slider-label"><span>Rotation</span><span id="rot-val">0°</span></div>
+        <input type="range" min="0" max="360" value="0" step="1" id="rot-slider" oninput="updateRotation(this.value)">
+      </div>
+    </div>
+
+    <div class="viewport" id="viewport">
+      <div class="info-chip" id="info-chip">Lustre — Bronze</div>
+      <div class="hint" id="hint">Glissez pour pivoter • Pincez pour zoomer</div>
+      <div class="controls-bar">
+        <button class="ctrl-btn" onclick="resetCamera()">Réinitialiser</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const colorPalettes = {
+  lustre: [{c:'#C8960C',n:'Bronze'},{c:'#E8E8E8',n:'Argent'},{c:'#FFD700',n:'Or'},{c:'#B87333',n:'Cuivre'},{c:'#2C2C2C',n:'Noir mat'}],
+  canape: [{c:'#6B8E7F',n:'Sauge'},{c:'#C4A882',n:'Beige'},{c:'#4A5568',n:'Ardoise'},{c:'#8B4513',n:'Cognac'},{c:'#2D3748',n:'Nuit'}],
+  table: [{c:'#8B6914',n:'Chêne'},{c:'#2C2C2C',n:'Wengé'},{c:'#E8E0D0',n:'Blanc'},{c:'#6B4226',n:'Noyer'},{c:'#A0A0A0',n:'Métal'}],
+  peinture: [{c:'#4A90D9',n:'Bleu'},{c:'#7ED321',n:'Vert'},{c:'#D0021B',n:'Rouge'},{c:'#F5A623',n:'Ocre'},{c:'#9B59B6',n:'Violet'}]
+};
+
+let scene, camera, renderer, object;
+let isDragging = false, prevTouch = null, prevMouse = {x:0,y:0};
+let camTheta = 0.4, camPhi = 1.1, camR = 5;
+let currentProduct = 'lustre', currentColor = '#C8960C';
+
+function init() {
+  const vp = document.getElementById('viewport');
+  const W = vp.clientWidth, H = vp.clientHeight;
+
+  scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x1a1a2e);
+  scene.fog = new THREE.Fog(0x1a1a2e, 8, 20);
+
+  camera = new THREE.PerspectiveCamera(55, W/H, 0.1, 50);
+  updateCameraPos();
+
+  renderer = new THREE.WebGLRenderer({antialias:true});
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.setSize(W, H);
+  renderer.shadowMap.enabled = true;
+  vp.insertBefore(renderer.domElement, vp.firstChild);
+
+  scene.add(new THREE.AmbientLight(0xffffff, 0.4));
+  const sun = new THREE.DirectionalLight(0xfff5e0, 1.2);
+  sun.position.set(3,6,4); sun.castShadow = true;
+  scene.add(sun);
+  scene.add(new THREE.PointLight(0x8080ff, 0.3, 10)).position.set(-3,2,-2);
+
+  buildRoom();
+  buildProduct('lustre', '#C8960C');
+  renderSwatches('lustre');
+
+  // Mouse
+  vp.addEventListener('mousedown', e => { isDragging=true; prevMouse={x:e.clientX,y:e.clientY}; });
+  window.addEventListener('mouseup', () => isDragging=false);
+  window.addEventListener('mousemove', e => {
+    if(!isDragging) return;
+    camTheta -= (e.clientX-prevMouse.x)*0.008;
+    camPhi = Math.max(0.2, Math.min(1.5, camPhi-(e.clientY-prevMouse.y)*0.008));
+    prevMouse={x:e.clientX,y:e.clientY};
+    updateCameraPos();
+  });
+  vp.addEventListener('wheel', e => { camR=Math.max(2,Math.min(9,camR+e.deltaY*0.005)); updateCameraPos(); });
+
+  // Touch (mobile)
+  vp.addEventListener('touchstart', e => {
+    e.preventDefault();
+    if(e.touches.length===1) { isDragging=true; prevTouch={x:e.touches[0].clientX,y:e.touches[0].clientY,dist:null}; }
+    else if(e.touches.length===2) {
+      const dx=e.touches[0].clientX-e.touches[1].clientX;
+      const dy=e.touches[0].clientY-e.touches[1].clientY;
+      prevTouch={dist:Math.sqrt(dx*dx+dy*dy)};
+    }
+  },{passive:false});
+  vp.addEventListener('touchmove', e => {
+    e.preventDefault();
+    if(e.touches.length===1 && isDragging && prevTouch) {
+      camTheta -= (e.touches[0].clientX-prevTouch.x)*0.008;
+      camPhi = Math.max(0.2,Math.min(1.5,camPhi-(e.touches[0].clientY-prevTouch.y)*0.008));
+      prevTouch={x:e.touches[0].clientX,y:e.touches[0].clientY};
+      updateCameraPos();
+    } else if(e.touches.length===2 && prevTouch?.dist) {
+      const dx=e.touches[0].clientX-e.touches[1].clientX;
+      const dy=e.touches[0].clientY-e.touches[1].clientY;
+      const dist=Math.sqrt(dx*dx+dy*dy);
+      camR=Math.max(2,Math.min(9,camR-(dist-prevTouch.dist)*0.02));
+      prevTouch={dist};
+      updateCameraPos();
+    }
+  },{passive:false});
+  vp.addEventListener('touchend', () => { isDragging=false; prevTouch=null; });
+
+  window.addEventListener('resize', () => {
+    const W2=vp.clientWidth, H2=vp.clientHeight;
+    camera.aspect=W2/H2; camera.updateProjectionMatrix();
+    renderer.setSize(W2,H2);
+  });
+
+  animate();
+  setTimeout(()=>{ const h=document.getElementById('hint'); if(h) h.style.opacity='0'; }, 3500);
+}
+
+function updateCameraPos() {
+  camera.position.set(
+    camR*Math.sin(camPhi)*Math.sin(camTheta),
+    camR*Math.cos(camPhi),
+    camR*Math.sin(camPhi)*Math.cos(camTheta)
+  );
+  camera.lookAt(0,0.5,0);
+}
+
+function buildRoom() {
+  const mat = c => new THREE.MeshLambertMaterial({color:c});
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(8,8), mat(0x2a2440));
+  floor.rotation.x=-Math.PI/2; floor.receiveShadow=true; scene.add(floor);
+  const wallBack = new THREE.Mesh(new THREE.PlaneGeometry(8,5), mat(0x22203a));
+  wallBack.position.set(0,2.5,-4); scene.add(wallBack);
+  const wallLeft = new THREE.Mesh(new THREE.PlaneGeometry(8,5), mat(0x1e1c36));
+  wallLeft.position.set(-4,2.5,0); wallLeft.rotation.y=Math.PI/2; scene.add(wallLeft);
+  scene.add(new THREE.GridHelper(8,16,0x3a3660,0x2e2c50));
+}
+
+function buildProduct(type, color) {
+  if(object) scene.remove(object);
+  object = new THREE.Group();
+  const mat = (c,rough=0.6,metal=0.3) => new THREE.MeshStandardMaterial({color:c,roughness:rough,metalness:metal});
+  const c = new THREE.Color(color);
+
+  if(type==='lustre') {
+    object.add(Object.assign(new THREE.Mesh(new THREE.CylinderGeometry(0.03,0.03,0.8), mat(c,0.3,0.8)), {position: new THREE.Vector3(0,1.4,0)}));
+    object.add(Object.assign(new THREE.Mesh(new THREE.TorusGeometry(0.4,0.06,8,24), mat(c,0.3,0.8)), {position: new THREE.Vector3(0,1.0,0)}));
+    for(let i=0;i<8;i++){
+      const a=i/8*Math.PI*2;
+      const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.015,0.015,0.5), mat(c,0.4,0.7));
+      arm.position.set(Math.cos(a)*0.38,0.78,Math.sin(a)*0.38);
+      arm.rotation.z=Math.PI/2; arm.rotation.y=a;
+      const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.07,10,10), new THREE.MeshStandardMaterial({color:0xfffde0,emissive:0xffcc44,emissiveIntensity:0.8,roughness:0.2}));
+      bulb.position.set(Math.cos(a)*0.6,0.65,Math.sin(a)*0.6);
+      const glow = new THREE.PointLight(0xffcc44,0.2,1.5);
+      glow.position.copy(bulb.position);
+      object.add(arm); object.add(bulb); object.add(glow);
+    }
+    object.position.y=2.0;
+  } else if(type==='canape') {
+    const body = new THREE.Mesh(new THREE.BoxGeometry(2,0.45,0.9), mat(c));
+    body.position.y=0.22; body.castShadow=true;
+    const back = new THREE.Mesh(new THREE.BoxGeometry(2,0.55,0.18), mat(c,0.7));
+    back.position.set(0,0.72,-0.36);
+    const armL = new THREE.Mesh(new THREE.BoxGeometry(0.18,0.35,0.9), mat(c,0.7));
+    armL.position.set(-0.91,0.4,0);
+    const armR = armL.clone(); armR.position.x=0.91;
+    [body,back,armL,armR].forEach(m=>object.add(m));
+  } else if(type==='table') {
+    const top = new THREE.Mesh(new THREE.BoxGeometry(1.6,0.07,0.8), mat(c,0.5,0.1));
+    top.position.y=0.72; top.castShadow=true; object.add(top);
+    const legMat = mat(new THREE.Color(color).multiplyScalar(0.7),0.5,0.2);
+    [[0.65,0.3],[0.65,-0.3],[-0.65,0.3],[-0.65,-0.3]].forEach(([x,z])=>{
+      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.03,0.03,0.72), legMat);
+      leg.position.set(x,0.36,z); object.add(leg);
+    });
+  } else if(type==='peinture') {
+    object.add(new THREE.Mesh(new THREE.BoxGeometry(1.2,0.85,0.04), mat(0x3a2a1a,0.8,0.1)));
+    const canvas2 = new THREE.Mesh(new THREE.BoxGeometry(1.0,0.68,0.02), mat(c,0.95,0.0));
+    canvas2.position.z=0.02; object.add(canvas2);
+    object.position.set(0,1.2,-1.5);
+  }
+  scene.add(object);
+}
+
+function renderSwatches(product) {
+  const container = document.getElementById('swatches');
+  container.innerHTML='';
+  colorPalettes[product].forEach((p,i)=>{
+    const s=document.createElement('div');
+    s.className='swatch'+(i===0?' active':'');
+    s.style.background=p.c; s.title=p.n;
+    s.onclick=()=>{
+      document.querySelectorAll('.swatch').forEach(x=>x.classList.remove('active'));
+      s.classList.add('active');
+      currentColor=p.c;
+      buildProduct(currentProduct,p.c);
+      document.getElementById('info-chip').textContent=capitalize(currentProduct)+' — '+p.n;
+    };
+    container.appendChild(s);
+  });
+}
+
+function selectProduct(type) {
+  currentProduct=type;
+  document.querySelectorAll('.product-card').forEach(c=>c.classList.remove('active'));
+  document.getElementById('card-'+type).classList.add('active');
+  renderSwatches(type);
+  currentColor=colorPalettes[type][0].c;
+  buildProduct(type,currentColor);
+  ['scale-slider','height-slider','rot-slider'].forEach((id,i)=>{ document.getElementById(id).value=[100,0,0][i]; });
+  document.getElementById('scale-val').textContent='100%';
+  document.getElementById('height-val').textContent='0 cm';
+  document.getElementById('rot-val').textContent='0°';
+  document.getElementById('info-chip').textContent=capitalize(type)+' — '+colorPalettes[type][0].n;
+}
+
+function updateScale(v) { document.getElementById('scale-val').textContent=v+'%'; if(object){const s=v/100;object.scale.set(s,s,s);} }
+function updateHeight(v) { document.getElementById('height-val').textContent=v+' cm'; if(object) object.position.y=(currentProduct==='lustre'?2.0:0)+v/100; }
+function updateRotation(v) { document.getElementById('rot-val').textContent=v+'°'; if(object) object.rotation.y=v*Math.PI/180; }
+function resetCamera() { camTheta=0.4; camPhi=1.1; camR=5; updateCameraPos(); }
+function capitalize(s) { return s.charAt(0).toUpperCase()+s.slice(1); }
+function animate() { requestAnimationFrame(animate); renderer.render(scene,camera); }
+
+init();
+</script>
+</body>
+</html>
